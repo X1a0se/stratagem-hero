@@ -45,7 +45,16 @@ final class IconBank {
     void draw(Canvas canvas, String name, float left, float top, float right, float bottom) {
         Drawable d = get(name);
         if (d == null) return;
-        d.setBounds(Math.round(left), Math.round(top), Math.round(right), Math.round(bottom));
+        float w = right - left;
+        float h = bottom - top;
+        if (w <= 0f || h <= 0f) return;
+        int iw = Math.max(1, Math.round(w * 4f));
+        int ih = Math.max(1, Math.round(h * 4f));
+        canvas.save();
+        canvas.translate(left, top);
+        canvas.scale(w / iw, h / ih);
+        d.setBounds(0, 0, iw, ih);
         d.draw(canvas);
+        canvas.restore();
     }
 }

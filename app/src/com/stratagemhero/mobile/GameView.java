@@ -59,6 +59,7 @@ public final class GameView extends View {
     private final Prefs prefs;
     private final IconBank icons;
     private final SoundHaptics sound;
+    private final String versionLabel;
     private final Random random = new Random();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Ghost> ghosts = new ArrayList<>();
@@ -129,6 +130,7 @@ public final class GameView extends View {
 
     private int finalMode;
     private EffectMode finalEffectMode = EffectMode.NONE;
+    private boolean finalOneHeart;
     private int finalScore;
     private int finalCompleted;
     private int finalRound;
@@ -160,6 +162,7 @@ public final class GameView extends View {
         prefs = new Prefs(context);
         icons = new IconBank(context);
         sound = new SoundHaptics(context);
+        versionLabel = resolveVersionLabel(context);
         sound.setEnabled(prefs.sound());
         sound.setHapticsEnabled(prefs.haptics());
         sound.setVoiceEnabled(prefs.voice());
@@ -173,6 +176,18 @@ public final class GameView extends View {
         setContentDescription("战略配备英雄");
     }
 
+    private static String resolveVersionLabel(Context context) {
+        try {
+            String v = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+            if (v != null && !v.isEmpty()) {
+                return v.startsWith("v") ? v : "v" + v;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "v1.3";
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     public void onHostPause() {
@@ -180,14 +195,14 @@ public final class GameView extends View {
         lastFrameMs = 0L;
         if (isPlayScreen()) {
             pauseGame();
-            sound.pauseHeroLoop();
         }
+        sound.onHostPause();
     }
 
     public void onHostResume() {
         hostPaused = false;
         lastFrameMs = 0L;
-        if (isPlayScreen()) sound.resumeHeroLoop();
+        sound.onHostResume(isPlayScreen());
     }
 
     public void release() {
@@ -204,12 +219,13 @@ public final class GameView extends View {
                 resumeGame();
                 return true;
             case S_CATALOG:
-                screen = catalogFrom;
+                closeCatalog();
                 return true;
             case S_DETAIL:
                 screen = S_CATALOG;
                 return true;
             case S_SETTINGS:
+                volumeRow = -1;
                 screen = settingsFrom;
                 return true;
             case S_HELP:
@@ -217,6 +233,8 @@ public final class GameView extends View {
                 screen = S_MENU;
                 return true;
             case S_COUNTDOWN:
+                sound.stopVoice();
+                sound.stopHeroLoop();
                 screen = S_MENU;
                 return true;
             case S_OVER:
@@ -249,8 +267,15 @@ public final class GameView extends View {
         viewW = w;
         viewH = h;
         boolean newLandscape = w > h;
-        if (orientationKnown && newLandscape != wasLandscape && isPlayScreen()) {
-            pauseGame();
+        if (orientationKnown && newLandscape != wasLandscape) {
+            volumeRow = -1;
+            swipeTracking = false;
+            swipeConsumed = false;
+            listTouch = false;
+            catalogDragging = false;
+            pauseTouch = false;
+            catalogTouch = false;
+            if (isPlayScreen()) pauseGame();
         }
         orientationKnown = true;
         recomputeGeometry();
@@ -440,9 +465,21 @@ public final class GameView extends View {
         countdown = seconds;
         lastCount = 99;
         revealUntil = 0f;
+        shakeUntil = 0f;
+        wrongUntil = 0f;
+        successUntil = 0f;
+        pressUntil = 0f;
+        pressDir = null;
+        lastInputDir = null;
+        lastInputAt = -10f;
+        ghosts.clear();
+        swipeTracking = false;
+        swipeConsumed = false;
+        systemSwipeCanceled = false;
         finalDuration = 0f;
         inputLockUntilMs = 0L;
         screen = S_COUNTDOWN;
+        sound.stopVoice();
         sound.stopHeroLoop();
     }
 
@@ -468,6 +505,7 @@ public final class GameView extends View {
     }
 
     private void restart() {
+        recordCurrentScore();
         startMode(mode, true, 3.0f);
     }
 
@@ -475,6 +513,7 @@ public final class GameView extends View {
         recordCurrentScore();
         screen = S_MENU;
         selectedMode = mode;
+        sound.stopVoice();
         sound.stopHeroLoop();
     }
 
@@ -485,11 +524,11 @@ public final class GameView extends View {
     }
 
     private void recordCurrentScore() {
-        if (!isPlayScreen() && screen != S_OVER) return;
+        if (!isPlayScreen() && screen != S_PAUSED && screen != S_OVER) return;
         if (mode == M_CLASSIC && classic != null) {
             prefs.submit(modeKey(M_CLASSIC), classic.getScore());
         } else if (mode == M_EFFECT && effect != null) {
-            prefs.submit(modeKey(M_EFFECT), effect.getScore());
+            prefs.submit(effect.getMode().prefKey(), effect.getScore());
         }
     }
 
@@ -519,7 +558,9 @@ public final class GameView extends View {
 
     private void showOver() {
         finalMode = mode;
-        finalEffectMode = effectMode;
+        finalEffectMode = mode == M_EFFECT ? effect.getMode() : effectMode;
+        finalOneHeart = mode == M_EFFECT && effect.isOneHeart();
+        String recordKey = mode == M_EFFECT ? finalEffectMode.prefKey() : modeKey(mode);
         if (mode == M_CLASSIC) {
             finalScore = classic.getScore();
             finalCompleted = classic.getTotalCompleted();
@@ -536,8 +577,8 @@ public final class GameView extends View {
             finalDuration = effect.getTotalTimer();
             finalSpeed = effect.getSpeed();
         }
-        finalRecord = prefs.submit(modeKey(mode), finalScore);
-        finalBest = Math.max(finalScore, prefs.best(modeKey(mode)));
+        finalRecord = prefs.submit(recordKey, finalScore);
+        finalBest = Math.max(finalScore, prefs.best(recordKey));
         screen = S_OVER;
         sound.stopHeroLoop();
         sound.gameOver();
@@ -546,60 +587,76 @@ public final class GameView extends View {
     // ---------------------------------------------------------------- input
 
     private void triggerInput(Direction dir, float x, float y) {
-        if (!isPlayScreen()) return;
+        if (!isPlayScreen() || dir == null) return;
         if (screen == S_FREE && SystemClock.uptimeMillis() < inputLockUntilMs) return;
 
+        boolean ignored = false;
+        boolean accepted = false;
         if (screen == S_CLASSIC) {
             ClassicSession.Result r = classic.input(dir);
-            if (r == ClassicSession.Result.WRONG) {
+            if (r == ClassicSession.Result.IGNORED) {
+                ignored = true;
+            } else if (r == ClassicSession.Result.WRONG) {
                 sound.error();
                 wrongUntil = now + 0.46f;
                 shakeUntil = now + 0.29f;
             } else if (r == ClassicSession.Result.COMPLETE) {
+                accepted = true;
                 sound.success();
                 sound.callIn(classic.getLastCompleted());
                 if (classic.getState() == ClassicSession.ROUND_SCORE) sound.roundComplete();
                 successUntil = now + 0.70f;
             } else if (r == ClassicSession.Result.CORRECT) {
+                accepted = true;
                 sound.tick();
             }
         } else if (screen == S_EFFECT) {
             EffectSession.Result r = effect.input(dir);
-            if (r == EffectSession.Result.WRONG) {
+            if (r == EffectSession.Result.IGNORED) {
+                ignored = true;
+            } else if (r == EffectSession.Result.WRONG) {
                 sound.error();
                 wrongUntil = now + 0.46f;
                 shakeUntil = now + 0.29f;
                 if (effect.isOver()) showOver();
             } else if (r == EffectSession.Result.COMPLETE) {
+                accepted = true;
                 sound.success();
                 sound.callIn(effect.getLastCompleted());
                 if (effect.isIntermission()) sound.roundComplete();
                 successUntil = now + 0.70f;
                 if (effect.isOver()) showOver();
             } else if (r == EffectSession.Result.CORRECT) {
+                accepted = true;
                 sound.tick();
             }
         } else if (screen == S_FREE) {
             GameSession.Result r = free.input(dir);
-            if (r == GameSession.Result.WRONG) {
+            if (r == GameSession.Result.IGNORED) {
+                ignored = true;
+            } else if (r == GameSession.Result.WRONG) {
                 sound.error();
                 wrongUntil = now + 0.46f;
                 shakeUntil = now + 0.29f;
             } else if (r == GameSession.Result.COMPLETE) {
+                accepted = true;
                 sound.success();
                 sound.callIn(free.getLastCompleted());
                 revealUntil = now + 2.60f;
                 successUntil = now + 0.70f;
                 inputLockUntilMs = SystemClock.uptimeMillis() + 2650L;
             } else if (r == GameSession.Result.CORRECT) {
+                accepted = true;
                 sound.tick();
             }
         }
-        if (screen != S_CLASSIC && screen != S_EFFECT && screen != S_FREE) return;
+        if (ignored || !isPlayScreen()) return;
         pressDir = dir;
         pressUntil = now + PRESS_HOLD;
-        lastInputDir = dir;
-        lastInputAt = now;
+        if (accepted) {
+            lastInputDir = dir;
+            lastInputAt = now;
+        }
         ghosts.add(new Ghost(dir, x, y, now));
         if (ghosts.size() > 10) ghosts.remove(0);
     }
@@ -654,7 +711,8 @@ public final class GameView extends View {
                     catalogTouch = screen == S_FREE && hit(catalogBtnRect(), x, y);
                     if (!pauseTouch && !catalogTouch) playDown(x, y);
                 } else if (screen == S_CATALOG) {
-                    if (y >= LIST_TOP && !hit(backRect(), x, y) && !hit(catalogBlindRect(), x, y)) {
+                    if (y >= LIST_TOP && y < designH - 38f
+                            && !hit(backRect(), x, y) && !hit(catalogBlindRect(), x, y)) {
                         listTouch = true;
                     }
                 } else if (screen == S_SETTINGS) {
@@ -722,11 +780,9 @@ public final class GameView extends View {
 
     private void playDown(float x, float y) {
         boolean clickMode = prefs.pad();
-        if (clickMode && (x < EDGE_GUARD || x > designW - EDGE_GUARD
-                || y < EDGE_GUARD || y > designH - EDGE_GUARD)) {
-            return;
-        }
-        if (clickMode) {
+        boolean inEdgeGuard = x < EDGE_GUARD || x > designW - EDGE_GUARD
+                || y < EDGE_GUARD || y > designH - EDGE_GUARD;
+        if (clickMode && !inEdgeGuard) {
             Direction d = padArrowAt(x, y);
             if (d != null) {
                 pressDir = d;
@@ -802,7 +858,7 @@ public final class GameView extends View {
                 return;
             case S_CATALOG:
                 if (hit(backRect(), x, y)) {
-                    screen = catalogFrom;
+                    closeCatalog();
                 } else if (hit(catalogBlindRect(), x, y)) {
                     startMode(M_FREE, true, 3.0f);
                 } else if (hit(catalogListRect(), x, y) && !catalogDragging) {
@@ -896,9 +952,18 @@ public final class GameView extends View {
     }
 
     private void openCatalog(int from) {
+        if (from == S_FREE) sound.pauseHeroLoop();
         catalogFrom = from;
         catalogScroll = 0f;
         screen = S_CATALOG;
+    }
+
+    private void closeCatalog() {
+        screen = catalogFrom;
+        if (isPlayScreen()) {
+            sound.resumeHeroLoop();
+            lastFrameMs = 0L;
+        }
     }
 
     private void clampCatalogScroll() {
@@ -976,7 +1041,7 @@ public final class GameView extends View {
         drawSettingsIcon(c, settingsRect().centerX(), settingsRect().centerY(), 17f);
         drawHelpIcon(c, helpRect().centerX(), helpRect().centerY(), 17f);
 
-        UiKit.text(c, "v1.1   ·   " + StratagemCatalog.ALL.size() + " 战备", 24f, designH - 22f,
+        UiKit.text(c, versionLabel + "   ·   " + StratagemCatalog.ALL.size() + " 战备", 24f, designH - 22f,
                 10f, UiKit.DIM, Paint.Align.LEFT, UiKit.BODY);
         UiKit.text(c, "非官方粉丝作品", designW - 24f, designH - 22f, 10f,
                 UiKit.DIM, Paint.Align.RIGHT, UiKit.BODY);
@@ -1037,7 +1102,7 @@ public final class GameView extends View {
         drawSettingsIcon(c, settingsRect().centerX(), settingsRect().centerY(), 17f);
         drawHelpIcon(c, helpRect().centerX(), helpRect().centerY(), 17f);
 
-        UiKit.text(c, "v1.1   ·   " + StratagemCatalog.ALL.size() + " 战备", 40f, designH - 22f,
+        UiKit.text(c, versionLabel + "   ·   " + StratagemCatalog.ALL.size() + " 战备", 40f, designH - 22f,
                 10f, UiKit.DIM, Paint.Align.LEFT, UiKit.BODY);
         UiKit.text(c, "非官方粉丝作品", designW - 40f, designH - 22f, 10f,
                 UiKit.DIM, Paint.Align.RIGHT, UiKit.BODY);
@@ -1250,7 +1315,7 @@ public final class GameView extends View {
                     active ? 0x99101313 : UiKit.MUTED, Paint.Align.LEFT, UiKit.BODY);
         }
         if (active) {
-            UiKit.text(c, "●", r.right - 24f, r.top + 31f, 15f,
+            UiKit.text(c, "●", r.right - 24f, r.centerY() + 5f, 15f,
                     0xFF101313, Paint.Align.CENTER, UiKit.BODY_BOLD);
         }
     }
@@ -1383,6 +1448,10 @@ public final class GameView extends View {
         UiKit.text(c, five(score), 24f, 86f, 40f, UiKit.CREAM, Paint.Align.LEFT, UiKit.DISPLAY);
         UiKit.text(c, effect.getMode() == EffectMode.GREATWALL && mode == M_EFFECT ? "ARROWS" : "SCORE",
                 24f, 104f, 9f, UiKit.MUTED, Paint.Align.LEFT, UiKit.BODY);
+        if (mode == M_EFFECT && effect.getMode() == EffectMode.MULTILINES) {
+            UiKit.text(c, "牌堆剩余 " + effect.getPoolRemaining(), designW * 0.5f, 104f,
+                    9f, UiKit.MUTED, Paint.Align.CENTER, UiKit.BODY);
+        }
         String t = String.format(Locale.US, "%.1fs", Math.max(0f, time));
         UiKit.text(c, t, designW - 24f, 86f, 36f, timeColor, Paint.Align.RIGHT, UiKit.DISPLAY);
         UiKit.text(c, "TIME", designW - 24f, 104f, 9f, UiKit.MUTED, Paint.Align.RIGHT, UiKit.BODY);
@@ -1394,6 +1463,7 @@ public final class GameView extends View {
         float cx = designW * 0.5f;
         UiKit.ring(c, cx, 52f, 18f, 0x44F1EEDC, 1f);
         textPaint.reset();
+        textPaint.setAntiAlias(true);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setColor(UiKit.CREAM);
         c.drawRect(cx - 5f, 45f, cx - 2f, 59f, textPaint);
@@ -1490,6 +1560,8 @@ public final class GameView extends View {
         if (b <= t + 70f) return;
         float w = r - l;
         float h = b - t;
+        c.save();
+        if (now < shakeUntil) c.translate((float) Math.sin(now * 90f) * 7f, 0f);
         UiKit.panel(c, l, t, r, b, 10f, 0xF20A1012, UiKit.withAlpha(UiKit.BLUE, 100));
         UiKit.line(c, l + 10f, t + 1.5f, r - 10f, t + 1.5f, 2.4f, UiKit.BLUE);
         UiKit.text(c, "自由呼叫", l + 18f, t + 28f, 10f, UiKit.BLUE,
@@ -1498,19 +1570,39 @@ public final class GameView extends View {
                 Paint.Align.RIGHT, UiKit.BODY);
         UiKit.text(c, landscape ? "FREE CALL" : "自由呼叫", (l + r) * 0.5f, t + h * 0.40f,
                 landscape ? 42f : 32f, UiKit.BLUE, Paint.Align.CENTER, UiKit.DISPLAY);
-        UiKit.text(c, "输入任意战备序列", (l + r) * 0.5f, t + h * 0.40f + 28f, 13f,
-                UiKit.CREAM, Paint.Align.CENTER, UiKit.BODY);
-        UiKit.text(c, "无计时、无分数 · 完成即呼叫", (l + r) * 0.5f, t + h * 0.40f + 50f, 10f,
-                UiKit.MUTED, Paint.Align.CENTER, UiKit.BODY);
-        drawInputSlots(c, free.getInputCode(), (l + r) * 0.5f, b - 26f, w - 40f);
+        String code = free.getInputCode();
+        Stratagem preview = free.getPreviewMatch();
+        String sub1;
+        String sub2;
+        int sub2Color = UiKit.MUTED;
+        if (code.isEmpty()) {
+            sub1 = "输入任意战备序列";
+            sub2 = "无计时、无分数 · 完成即呼叫";
+        } else if (preview != null) {
+            sub1 = preview.name;
+            sub2 = "唯一匹配 · " + preview.nameZh;
+            sub2Color = UiKit.GOLD;
+        } else {
+            sub1 = "已输入 " + code.length() + " 步";
+            sub2 = "前缀可匹配 " + free.getMatchingCount() + " 项战备";
+            sub2Color = UiKit.BLUE;
+        }
+        UiKit.textFit(c, sub1, (l + r) * 0.5f, t + h * 0.40f + 28f, 14f, 10f, w - 48f,
+                UiKit.CREAM, Paint.Align.CENTER, UiKit.BODY_BOLD);
+        UiKit.textFit(c, sub2, (l + r) * 0.5f, t + h * 0.40f + 50f, 10.5f, 9f, w - 48f,
+                sub2Color, Paint.Align.CENTER, UiKit.BODY);
+        drawInputSlots(c, code, (l + r) * 0.5f, b - 26f, w - 40f);
+        c.restore();
     }
 
     private void drawMultiLanes(Canvas c) {
+        c.save();
+        if (now < shakeUntil) c.translate((float) Math.sin(now * 90f) * 7f, 0f);
+        boolean hasProgress = effect.hasMultiProgress();
         for (int i = 0; i < EffectSession.MULTI_LANES; i++) {
-            drawLane(c, i, effect.getLanes()[i], multiLaneRect(i));
+            drawLane(c, effect.getLanes()[i], multiLaneRect(i), hasProgress);
         }
-        UiKit.text(c, "牌堆剩余 " + effect.getPoolRemaining(), stageRight() - 16f,
-                stageTop() - 6f, 8f, UiKit.DIM, Paint.Align.RIGHT, UiKit.BODY);
+        c.restore();
     }
 
     private RectF multiLaneRect(int i) {
@@ -1531,15 +1623,17 @@ public final class GameView extends View {
         return new RectF(x, y, x + w, y + h);
     }
 
-    private void drawLane(Canvas c, int index, EffectSession.Lane lane, RectF box) {
+    private void drawLane(Canvas c, EffectSession.Lane lane, RectF box, boolean hasProgress) {
         Stratagem s = lane.getTarget();
         boolean done = lane.isDone();
+        boolean active = !done && (!hasProgress || lane.wasStarted());
         int accent = s == null ? UiKit.CORAL : UiKit.categoryColor(s.category);
         if (lane.getWrongFlash() > 0f) accent = UiKit.RED;
         UiKit.panel(c, box.left, box.top, box.right, box.bottom, 7f,
                 done ? 0xAA0A1012 : 0xE60A1012,
-                done ? 0x33F1EEDC : UiKit.withAlpha(accent, 120));
-        UiKit.line(c, box.left + 5f, box.top + 5f, box.left + 5f, box.bottom - 5f, 3f, accent);
+                done ? 0x33F1EEDC : UiKit.withAlpha(accent, active ? 130 : 75));
+        UiKit.line(c, box.left + 5f, box.top + 5f, box.left + 5f, box.bottom - 5f, 3f,
+                active ? accent : UiKit.withAlpha(accent, 120));
         float icon = Math.min(landscape ? 54f : 42f, box.height() * 0.40f);
         float iconCy = box.top + icon * 0.65f + 4f;
         if (s != null) {
@@ -1551,9 +1645,10 @@ public final class GameView extends View {
         float nameMax = Math.max(40f, nameRight - nameLeft);
         if (s != null) {
             UiKit.textFit(c, s.name, nameLeft, box.top + 22f, landscape ? 15f : 13f, 9f,
-                    nameMax, done ? UiKit.DIM : UiKit.CREAM, Paint.Align.LEFT, UiKit.BODY_BOLD);
+                    nameMax, done ? UiKit.DIM : (active ? UiKit.CREAM : UiKit.MUTED),
+                    Paint.Align.LEFT, UiKit.BODY_BOLD);
             UiKit.textFit(c, s.nameZh, nameLeft, box.top + 38f, landscape ? 11f : 10f, 8f,
-                    nameMax, UiKit.MUTED, Paint.Align.LEFT, UiKit.BODY);
+                    nameMax, active ? UiKit.MUTED : UiKit.DIM, Paint.Align.LEFT, UiKit.BODY);
         }
         if (done) {
             UiKit.text(c, "DONE", box.right - 10f, box.top + 22f, 9f, UiKit.GOLD,
@@ -1563,7 +1658,7 @@ public final class GameView extends View {
             float slotsCx = landscape ? box.left + box.width() * 0.75f : box.centerX();
             float slotsWidth = landscape ? box.width() * 0.46f : box.width() - 16f;
             drawSlots(c, s, lane.getEnteredCount(), false, slotsCx,
-                    box.bottom - (landscape ? 27f : 18f), slotsWidth, false);
+                    box.bottom - (landscape ? 27f : 18f), slotsWidth, false, active);
         }
     }
 
@@ -1572,6 +1667,8 @@ public final class GameView extends View {
         float r = stageRight();
         float t = stageTop();
         float b = stageBottom();
+        c.save();
+        if (now < shakeUntil) c.translate((float) Math.sin(now * 90f) * 7f, 0f);
         UiKit.panel(c, l, t, r, b, 10f, 0xF20A1012, UiKit.withAlpha(UiKit.CORAL, 100));
         UiKit.text(c, "GREAT WALL", (l + r) * 0.5f, t + 34f, landscape ? 28f : 20f,
                 UiKit.CORAL, Paint.Align.CENTER, UiKit.DISPLAY);
@@ -1590,6 +1687,7 @@ public final class GameView extends View {
         }
         UiKit.text(c, "已输入 " + effect.getArrowCompleted() + " 个 · 保持连击", (l + r) * 0.5f,
                 b - 18f, 10f, UiKit.GOLD, Paint.Align.CENTER, UiKit.BODY_BOLD);
+        c.restore();
     }
 
     private RectF wallCellRect(int i, float l, float r, float t, float b) {
@@ -1613,6 +1711,8 @@ public final class GameView extends View {
         float r = stageRight();
         float t = stageTop();
         float b = stageBottom();
+        c.save();
+        if (now < shakeUntil) c.translate((float) Math.sin(now * 90f) * 7f, 0f);
         UiKit.panel(c, l, t, r, b, 10f, 0xF20A1012, UiKit.withAlpha(UiKit.GREEN, 90));
         UiKit.text(c, "STRATAGEM TERMINAL", l + 18f, t + 30f, 11f, UiKit.GREEN,
                 Paint.Align.LEFT, UiKit.MONO);
@@ -1627,6 +1727,7 @@ public final class GameView extends View {
                 (l + r) * 0.5f, b - 34f, 10f, UiKit.GREEN, Paint.Align.CENTER, UiKit.BODY);
         UiKit.text(c, "按错重置当前行并扣 0.75 秒", (l + r) * 0.5f, b - 16f, 9f,
                 UiKit.MUTED, Paint.Align.CENTER, UiKit.BODY);
+        c.restore();
     }
 
     private void drawClassicLayer(Canvas c) {
@@ -1656,7 +1757,7 @@ public final class GameView extends View {
             UiKit.text(c, "下一回合", (l + r) * 0.5f, t + 100f, 28f,
                     UiKit.CREAM, Paint.Align.CENTER, UiKit.DISPLAY);
             UiKit.text(c, "第 " + two(classic.getRound() + 1) + " 回合 · "
-                            + (int) Math.max(3, Math.min(30, (classic.getRound() + 5) / 1.3f)) + " 个目标",
+                            + ClassicSession.getRoundTargets(classic.getRound() + 1) + " 个目标",
                     (l + r) * 0.5f, t + 132f, 11f, UiKit.MUTED, Paint.Align.CENTER, UiKit.BODY);
             UiKit.text(c, "时间上限更短 · 目标更多", (l + r) * 0.5f, t + 166f,
                     10f, UiKit.MUTED, Paint.Align.CENTER, UiKit.BODY);
@@ -1701,6 +1802,11 @@ public final class GameView extends View {
 
     private void drawSlots(Canvas c, Stratagem s, int entered, boolean complete, float cx,
                            float cy, float maxWidth, boolean hideFuture) {
+        drawSlots(c, s, entered, complete, cx, cy, maxWidth, hideFuture, true);
+    }
+
+    private void drawSlots(Canvas c, Stratagem s, int entered, boolean complete, float cx,
+                           float cy, float maxWidth, boolean hideFuture, boolean active) {
         int n = s.sequence.length;
         float gap = landscape ? 6f : 4f;
         float slot = Math.min(landscape ? 42f : 30f, (maxWidth - (n - 1) * gap) / n);
@@ -1709,8 +1815,8 @@ public final class GameView extends View {
         float x = cx - total * 0.5f;
         for (int i = 0; i < n; i++) {
             boolean done = complete || i < entered;
-            boolean next = !complete && i == entered;
-            boolean visible = done || next || !hideFuture;
+            boolean next = active && !complete && i == entered;
+            boolean visible = done || !hideFuture;
             int edge = done ? UiKit.GOLD : next ? UiKit.GOLD_SOFT : 0x44F1EEDC;
             int fill = done ? 0x33FFD24A : 0xCC0B1416;
             UiKit.panel(c, x, cy - slot * 0.5f, x + slot, cy + slot * 0.5f, 3f, fill, edge);
@@ -1719,7 +1825,7 @@ public final class GameView extends View {
                         done ? UiKit.GOLD : next ? UiKit.CREAM : UiKit.DIM);
             } else {
                 UiKit.text(c, "·", x + slot * 0.5f, cy + 3f, slot * 0.5f,
-                        UiKit.DIM, Paint.Align.CENTER, UiKit.DISPLAY);
+                        next ? UiKit.GOLD_SOFT : UiKit.DIM, Paint.Align.CENTER, UiKit.DISPLAY);
             }
             x += slot + gap;
         }
@@ -1773,19 +1879,22 @@ public final class GameView extends View {
         float cy = padCy();
         float r = padR();
         float k = r / 170f;
+        float ar = r - 27f * k;
         int accent = accentForMode();
         UiKit.ring(c, cx, cy, r + 20f, 0x0DFFD24A, 1f);
         UiKit.ring(c, cx, cy, r + 13f, 0x22F1EEDC, 0.8f);
         UiKit.ring(c, cx, cy, r, 0x33F1EEDC, 1f);
+        UiKit.ring(c, cx, cy, r - 54f * k, 0x26F1EEDC, 0.8f);
         UiKit.ring(c, cx, cy, 62f * k, 0x33F1EEDC, 1f);
 
-        RectF arc = new RectF(cx - r, cy - r, cx + r, cy + r);
+        RectF arc = new RectF(cx - ar, cy - ar, cx + ar, cy + ar);
         Direction[] dirs = {Direction.UP, Direction.RIGHT, Direction.DOWN, Direction.LEFT};
         float[] angles = {-90f, 0f, 90f, 180f};
         for (int i = 0; i < 4; i++) {
             boolean pressed = pressDir == dirs[i] && now < pressUntil;
             boolean flash = lastInputDir == dirs[i] && now - lastInputAt < FLASH_HOLD;
             textPaint.reset();
+            textPaint.setAntiAlias(true);
             textPaint.setStyle(Paint.Style.STROKE);
             textPaint.setStrokeWidth(54f * k);
             textPaint.setStrokeCap(Paint.Cap.BUTT);
@@ -1793,7 +1902,6 @@ public final class GameView extends View {
                     : flash ? UiKit.lerpColor(accent, 0xFF131E21, 0.45f)
                     : (now < wrongUntil ? 0x552B1717 : 0xFF131E21));
             c.drawArc(arc, angles[i] - 37f, 74f, false, textPaint);
-            float ar = r - 27f * k;
             double rad = Math.toRadians(angles[i]);
             float ax = cx + (float) Math.cos(rad) * ar;
             float ay = cy + (float) Math.sin(rad) * ar;
@@ -1816,6 +1924,7 @@ public final class GameView extends View {
         float prog = padProgress();
         if (prog > 0f) {
             textPaint.reset();
+            textPaint.setAntiAlias(true);
             textPaint.setStyle(Paint.Style.STROKE);
             textPaint.setStrokeWidth(2.2f);
             textPaint.setColor(accent);
@@ -1912,6 +2021,7 @@ public final class GameView extends View {
         if (now >= wrongUntil) return;
         int alpha = (int) (40f * (wrongUntil - now) / 0.46f);
         textPaint.reset();
+        textPaint.setAntiAlias(true);
         textPaint.setStyle(Paint.Style.STROKE);
         textPaint.setStrokeWidth(7f);
         textPaint.setColor(Color.argb(Math.max(0, alpha), 255, 93, 82));
@@ -1936,6 +2046,7 @@ public final class GameView extends View {
                 r * 1.08f, UiKit.CREAM, Paint.Align.CENTER, UiKit.DISPLAY);
         float frac = 1f - Math.max(0f, Math.min(1f, countdown / 3f));
         textPaint.reset();
+        textPaint.setAntiAlias(true);
         textPaint.setStyle(Paint.Style.STROKE);
         textPaint.setStrokeWidth(5f);
         textPaint.setColor(UiKit.GOLD);
@@ -2020,7 +2131,7 @@ public final class GameView extends View {
         String modeTitle = finalMode == M_EFFECT ? "效果 · " + finalEffectMode.zh : modeZh(finalMode);
         UiKit.text(c, modeTitle, cx, base + 58f, 10f, UiKit.MUTED,
                 Paint.Align.CENTER, UiKit.BODY);
-        if (finalEffectMode != null && finalMode == M_EFFECT && effectOneHeart) {
+        if (finalEffectMode != null && finalMode == M_EFFECT && finalOneHeart) {
             UiKit.text(c, "一错即死", cx, base + 74f, 9f, UiKit.CORAL,
                     Paint.Align.CENTER, UiKit.BODY_BOLD);
         }
@@ -2072,7 +2183,7 @@ public final class GameView extends View {
     }
 
     private RectF catalogListRect() {
-        return new RectF(0f, LIST_TOP, designW, designH);
+        return new RectF(0f, LIST_TOP, designW, designH - 38f);
     }
 
     private void drawCatalog(Canvas c) {
@@ -2164,17 +2275,19 @@ public final class GameView extends View {
             icons.draw(c, s.assetName, iconCx - iconSize * 0.5f, iconCy - iconSize * 0.5f,
                     iconCx + iconSize * 0.5f, iconCy + iconSize * 0.5f);
             float rightX = designW * 0.47f;
-            UiKit.text(c, UiKit.categoryZh(s.category) + " / " + s.category, rightX, 120f,
+            float rightEdge = designW - 50f;
+            float colCx = (rightX + rightEdge) * 0.5f;
+            UiKit.text(c, UiKit.categoryZh(s.category) + " / " + s.category, rightX, 118f,
                     10f, accent, Paint.Align.LEFT, UiKit.BODY_BOLD);
-            UiKit.textFit(c, s.name, rightX, 154f, 27f, 14f, designW - 60f - rightX,
+            UiKit.textFit(c, s.name, rightX, 150f, 27f, 14f, designW - 60f - rightX,
                     UiKit.CREAM, Paint.Align.LEFT, UiKit.DISPLAY);
-            UiKit.textFit(c, s.nameZh, rightX, 178f, 16f, 10f, designW - 60f - rightX,
+            UiKit.textFit(c, s.nameZh, rightX, 174f, 16f, 10f, designW - 60f - rightX,
                     UiKit.MUTED, Paint.Align.LEFT, UiKit.BODY);
-            drawSlots(c, s, s.sequence.length, true, designW * 0.66f, 232f,
-                    designW * 0.48f, false);
-            UiKit.text(c, "输入这段序列即可呼叫", designW * 0.66f, 260f, 10f,
+            drawSlots(c, s, s.sequence.length, true, colCx, 222f,
+                    rightEdge - rightX, false);
+            UiKit.text(c, "输入这段序列即可呼叫", colCx, 264f, 10f,
                     UiKit.DIM, Paint.Align.CENTER, UiKit.BODY);
-            drawDetailData(c, s, accent, rightX, 282f, designW - 50f,
+            drawDetailData(c, s, accent, rightX, 282f, rightEdge,
                     primaryBottomRect().top - 18f);
         } else {
             float cx = designW * 0.5f;
@@ -2401,6 +2514,8 @@ public final class GameView extends View {
         float yy = y;
         int start = 0;
         while (start < text.length()) {
+            while (start < text.length() && text.charAt(start) == ' ') start++;
+            if (start >= text.length()) break;
             int end = start;
             while (end < text.length()) {
                 float w = textPaint.measureText(text, start, end + 1);
@@ -2408,15 +2523,42 @@ public final class GameView extends View {
                 end++;
             }
             if (end == start) end++;
-            if (end < text.length() && HANGING_PUNCT.indexOf(text.charAt(end)) >= 0) {
-                end++;
+            if (end < text.length()) {
+                if (HANGING_PUNCT.indexOf(text.charAt(end)) >= 0) {
+                    if (textPaint.measureText(text, start, end + 1) <= maxWidth) {
+                        end++;
+                    } else if (end - 1 > start) {
+                        end--;
+                        while (end - 1 > start && isKeepTogether(text.charAt(end - 1))
+                                && isKeepTogether(text.charAt(end))) {
+                            end--;
+                        }
+                    }
+                } else if (isKeepTogether(text.charAt(end - 1)) && isKeepTogether(text.charAt(end))) {
+                    int tokenStart = end - 1;
+                    while (tokenStart > start && isKeepTogether(text.charAt(tokenStart - 1))) {
+                        tokenStart--;
+                    }
+                    if (tokenStart > start) {
+                        end = tokenStart;
+                    }
+                }
             }
-            String line = text.substring(start, Math.min(end, text.length()));
-            c.drawText(line, x, yy, textPaint);
-            yy += lineHeight;
+            String line = text.substring(start, Math.min(end, text.length())).trim();
+            if (!line.isEmpty()) {
+                c.drawText(line, x, yy, textPaint);
+                yy += lineHeight;
+            }
             start = end;
         }
         return yy;
+    }
+
+    private static boolean isKeepTogether(char ch) {
+        return (ch >= '0' && ch <= '9')
+                || (ch >= 'A' && ch <= 'Z')
+                || (ch >= 'a' && ch <= 'z')
+                || ch == '.' || ch == '×' || ch == '-' || ch == '/' || ch == '%';
     }
 
     // ---------------------------------------------------------------- helpers

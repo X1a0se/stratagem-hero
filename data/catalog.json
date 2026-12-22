@@ -999,6 +999,24 @@
     "group": "wiki_extra"
   },
   {
+    "id": "ot_shield_piercer",
+    "name": "DI-2 Shield Piercer",
+    "nameZh": "DI-2 破盾器",
+    "category": "SUPPORT",
+    "code": "DULRDU",
+    "icon": "st_ot_shield_piercer",
+    "group": "wiki_extra"
+  },
+  {
+    "id": "ot_stone_burner",
+    "name": "BOM-30 Stone Burner",
+    "nameZh": "BOM-30 石焚器",
+    "category": "SUPPORT",
+    "code": "DRUDD",
+    "icon": "st_ot_stone_burner",
+    "group": "wiki_extra"
+  },
+  {
     "id": "ge_portable_comms_relay",
     "name": "Portable Comms Relay",
     "nameZh": "便携式通信中继站",
@@ -1014,15 +1032,6 @@
     "category": "MISSION",
     "code": "DDLRDD",
     "icon": "st_ge_prospecting_drill",
-    "group": "wiki_extra"
-  },
-  {
-    "id": "ge_seize_industrial_complex",
-    "name": "Seize Industrial Complex",
-    "nameZh": "占领工业联合体",
-    "category": "MISSION",
-    "code": "DDDDDUU",
-    "icon": "st_ge_super_earth_flag",
     "group": "wiki_extra"
   },
   {
@@ -1067,7 +1076,7 @@
     "nameZh": "轨道彩纸秀",
     "category": "OFFENSIVE",
     "code": "RDDUUDDUU",
-    "icon": "st_br_orbital_precision_strike",
+    "icon": "st_oc_orbital_confetti",
     "group": "wiki_extra"
   }
 ]

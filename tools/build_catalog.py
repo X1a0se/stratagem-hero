@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import json, re, os
-ROOT = r"D:/Work of DSH/stratagem hero"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 mobile = json.load(open(ROOT + "/data/mobile_stratagems.json", encoding="utf-8"))
 hdw = json.load(open(ROOT + "/data/hdw_catalog.json", encoding="utf-8"))
 hdw_by_code = {}
@@ -181,7 +181,7 @@ bad_codes = [i["id"] for i in items if not re.fullmatch(r"[DURL]{3,9}", i["code"
 if bad_codes:
     raise SystemExit("invalid codes: " + ", ".join(bad_codes))
 dup_codes = {c:n for c,n in Counter(i["code"] for i in items).items() if n > 1}
-if dup_codes != {"DDDDDUU": 2}:
+if dup_codes:
     raise SystemExit("unexpected duplicate codes: %r" % dup_codes)
 missing_icons = [i["icon"] for i in items if not os.path.exists(ROOT + "/app/res/drawable/" + i["icon"] + ".xml")]
 if missing_icons:
@@ -191,5 +191,4 @@ open(ROOT + "/app/src/com/stratagemhero/mobile/StratagemCatalog.java", "w", enco
 json.dump(items, open(ROOT + "/data/catalog.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 print("items", len(items), "categories", Counter(i["category"] for i in items))
 print("maxlen", max(len(i["code"]) for i in items), "lengths", Counter(len(i["code"]) for i in items))
-print("dup codes", dup_codes, "at", [i["id"] for i in items if i["code"] == "DDDDDUU"])
 print("extras", len(extras), [i["id"] for i in extras])

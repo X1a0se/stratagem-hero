@@ -2,11 +2,11 @@
 
 手机端离线战备输入训练器。操作方式、音效与基础交互来自
 [HDWearStrategy](https://github.com/lihaoyuan114/HDWearStrategy)，战备名称、图标与初始数据来自
-[HD2-Stratagem-Hero-Mobile](https://github.com/ILCNa/HD2-Stratagem-Hero-Mobile)。1.2 版的经典模式与
+[HD2-Stratagem-Hero-Mobile](https://github.com/ILCNa/HD2-Stratagem-Hero-Mobile)。经典模式与
 效果模式按 [StratagemHero_Effect](https://github.com/bocai-bca/StratagemHero_Effect) 的 Godot 实现
 重写规则、时长与计分；战略配备名称与呼叫代码参照
-[Helldivers Wiki](https://helldivers.wiki.gg/zh/wiki/%E6%88%98%E7%95%A5%E9%85%8D%E5%A4%87) 校正，
-共 119 条。原生 Android Canvas 实现，不依赖 WebView / Capacitor，可完全离线游玩。
+[Helldivers Wiki](https://helldivers.wiki.gg/zh/wiki/%E6%88%98%E7%95%A5%E9%85%8D%E5%A4%87) 校正并同步至 1.3 版，
+共 120 条。原生 Android Canvas 实现，不依赖 WebView / Capacitor，可完全离线游玩。
 
 ## 界面
 
@@ -18,7 +18,7 @@
   </tr>
   <tr>
     <td align="center" width="170"><img src="tools/screenshot/app/shots/05-effect-multilines.png" width="170" alt="多行模式"><br><sub>多行模式</sub></td>
-    <td align="center" width="170"><img src="tools/screenshot/app/shots/06-catalog.png" width="170" alt="战备图鉴"><br><sub>战备图鉴（119 条）</sub></td>
+    <td align="center" width="170"><img src="tools/screenshot/app/shots/06-catalog.png" width="170" alt="战备图鉴"><br><sub>战备图鉴（120 条）</sub></td>
     <td align="center" width="170"><img src="tools/screenshot/app/shots/12-pause.png" width="170" alt="暂停"><br><sub>暂停与设置</sub></td>
   </tr>
 </table>
@@ -43,11 +43,11 @@
 
 ## 安装
 
-APK：`dist/StratagemHero-1.2.apk`（约 7.9 MB，Android 8.0+，minSdk 26，targetSdk 34），
+APK：`dist/StratagemHero-1.3.apk`（约 7.9 MB，Android 8.0+，minSdk 26，targetSdk 34），
 也可以直接从 [Releases](https://github.com/X1a0se/stratagem-hero/releases) 下载。
 
 ```bash
-adb install -r dist/StratagemHero-1.2.apk
+adb install -r dist/StratagemHero-1.3.apk
 ```
 
 也可以把 APK 传到手机后点击安装，需要允许“安装未知应用”。当前包使用本地调试证书签名
@@ -97,8 +97,8 @@ adb install -r dist/StratagemHero-1.2.apk
 
 - **无特殊效果**：单行战备；完成一行加该行箭头数，时间向 `8 / N^0.15` 回复。按错扣 0.3 秒
   （保护期结束后才生效），清空当前行。
-- **默写模式**：与无特殊效果相同，但只显示当前已输入部分的箭头，未输入部分留空；时间上限、
-  回复量和按错惩罚都乘以 6，所以第 1 回合有 48 秒、按错扣 1.5 秒。
+- **默写模式**：与无特殊效果相同，但只显示当前已输入部分的箭头，未输入部分留空；时间上限与
+  回复量乘以 6、按错惩罚乘以 5，所以第 1 回合有 48 秒、按错扣 1.5 秒。
 - **多行模式**：屏幕同时有 4 条战线，每条战线各取一个战备，共用剩余牌堆。完成一条战线会加分、
   回复时间并从牌堆补位；牌堆为空且 4 条战线全部完成时本回合结束。输入会优先送入已经开始输入
   的战线；若同一拍只有错误行，才扣 0.3 秒并失去完美，任一战线正确则不扣全局时间。
@@ -119,18 +119,19 @@ adb install -r dist/StratagemHero-1.2.apk
 
 ### 自由呼叫
 
-无计时、无分数。完整输入某个战备的代码即完成呼叫；输入前缀会高亮可匹配的战备。
-从主菜单选择自由呼叫会先进入图鉴，查看全部 119 条战备代码；图鉴右上角的“盲呼”或详情页的
+无计时、无分数。完整输入某个战备的代码即完成呼叫；输入前缀会实时显示剩余匹配数与候选战备。
+从主菜单选择自由呼叫会先进入图鉴，查看全部 120 条战备代码；图鉴右上角的“盲呼”或详情页的
 “开始盲呼”会进入自由呼叫。完成呼叫后卡片揭示 2.6 秒并短暂锁定输入，避免连按误触。
 
 ## 声音
 
-- 背景音乐（`hero_loop`）在倒计时结束进入游戏时开始，跨回合持续播放；暂停、切到后台、
-  退出任务或结算时暂停或停止，继续游戏时从暂停处恢复。经典、效果与自由呼叫共用同一套循环。
+- 背景音乐（`hero_loop`）通过独立 `MediaPlayer` 循环播放（避免超过 Android `SoundPool` 1 MB
+  解码缓存上限被输入音效挤掉），在倒计时结束进入游戏时开始并跨回合持续；暂停、打开图鉴、
+  切到后台、退出任务或结算时暂停或停止，继续游戏时从暂停处恢复。经典、效果与自由呼叫共用同一套循环。
 - 每成功完成一条战备，都会先播放成功音，再播放该战备对应的 Mission Control 呼叫语音：
   支援武器、背包装备、哨戒炮、防御工事、载具/外骨骼、飞鹰与轨道火力等按类型分组；
   重新补给、增援、SOS、飞鹰重新武装、地狱火炸弹与任务目标另有专用语音。每组有 1–4 条
-  随机变体，避免连续重复。
+  随机变体，避免连续重复，并在新语音触发前结束上一条语音以避免叠音。
 - 清空经典模式一回合或效果模式一轮时追加通关音；时间耗尽或一错即死时播放失败音。
   效果模式的长城与终端是逐符号/逐行输入，不对应具体战备，因此不播放呼叫语音，只保留
   常规输入、成功与失败音效。
@@ -165,19 +166,19 @@ adb install -r dist/StratagemHero-1.2.apk
 
 ## 数据与素材
 
-- 119 条战备：其中 105 条的名称、中文名、分类、呼叫代码与图标资源名来自
-  HD2-Stratagem-Hero-Mobile；另外 14 条（如“飞鹰”掠过、40-K 热熔枪、勘探钻机等）来自
-  Helldivers Wiki。14 条补充战备中，6 条使用社区图标集的专属图标，2 条（含水层钻机、
-  E-711 提取钻机）共用 Wiki 的钻头图标，战术摄像机使用 Wiki 的摄像机图标；其余：
-  “飞鹰”掠过复用“飞鹰”空袭图标，轨道彩纸秀复用轨道精准攻击图标，便携式通信中继站、
-  占领工业联合体、运送超级固态硬盘沿用 Wiki 的官方 fallback 图标。
-- 全部中文名称与呼叫代码按 Helldivers Wiki 中文版（2026-10-29 快照）校正，包括“重新补给”、
+- 120 条战备：其中 105 条的名称、中文名、分类、呼叫代码与图标资源名来自
+  HD2-Stratagem-Hero-Mobile；另外 15 条（如“飞鹰”掠过、40-K 热熔枪、DI-2 破盾器、BOM-30 石焚器、
+  勘探钻机等）来自 Helldivers Wiki（同步《沙漠军团士兵》新增战备，并移除曾误入战备表且与“运送超级固态硬盘”重码的机器人任务词条“占领工业联合体”）。
+  15 条补充战备中，6 条使用社区图标集的专属图标，2 条（含水层钻机、启动E-711提取钻机）共用 Wiki
+  的钻头图标，战术摄像机、轨道彩纸秀、DI-2 破盾器与 BOM-30 石焚器使用转换自 Wiki SVG 的专属图标；
+  其余：“飞鹰”掠过复用“飞鹰”空袭图标，便携式通信中继站与运送超级固态硬盘沿用 Wiki 的官方 fallback 图标。
+- 全部中文名称与呼叫代码按 Helldivers Wiki 中文版（2026-12-22 快照）校正，包括“重新补给”、
   “S.O.S.求救信标”、“飞鹰”110MM火箭巢等写法；英文名称按英文版校正。
 - Wiki 文本以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 提供；
-  本项目的战备名称与代码取自其中，两个补充图标转换自 Wiki 托管的战备图标 SVG，
+  本项目的战备名称与代码取自其中，五个补充图标转换自 Wiki 托管的战备图标 SVG，
   游戏美术版权仍归 Arrowhead / Sony。本项目保持非商业、非官方性质。
 - 基础 105 个 VectorDrawable 图标与 6 个补充图标来自社区维护的 Helldivers 2 战备图标集；
-  另有 2 个补充图标（钻头、战术摄像机）转换自 Helldivers Wiki 的战备图标 SVG。
+  另有 5 个补充图标（钻头、战术摄像机、轨道彩纸秀、DI-2 破盾器、BOM-30 石焚器）转换自 Helldivers Wiki 的战备图标 SVG。
   基础 29 个 OGG（12 个界面/回合音效与 17 条基础语音）与 1.0 的播放逻辑来自
   HDWearStrategy（MIT）。
   新增 48 条语音下载自社区整理的
@@ -193,7 +194,7 @@ adb install -r dist/StratagemHero-1.2.apk
 
 ## 构建
 
-需要 JDK 17、Android SDK Platform 34、Build-Tools 34.0.0。本机工具链路径见
+需要 JDK 17+、Android SDK Platform 34、Build-Tools 34.0.0（或 35.0.0）。本机工具链路径见
 `tools/build_apk.sh` 顶部的默认值，可用 `JAVA_HOME` / `ANDROID_HOME` 覆盖：
 
 ```bash
@@ -201,12 +202,12 @@ JAVA_HOME="/path/to/jdk17" ANDROID_HOME="/path/to/android-sdk" bash tools/build_
 ```
 
 脚本流程：aapt2 编译/链接资源 → javac（Java 8 字节码）→ D8 → 把 classes.dex 写回 APK →
-zipalign → apksigner。生成 `dist/StratagemHero-1.2.apk`（versionCode 3、versionName 1.2）并自动
+zipalign → apksigner。生成 `dist/StratagemHero-1.3.apk`（versionCode 4、versionName 1.3）并自动
 验证签名。
 
 ## 测试
 
-纯 JVM 规则测试（153 项检查，覆盖目录完整性、图标映射、语音映射、音量映射、通关音交替、经典模式、五种效果、一错即死与自由呼叫）：
+纯 JVM 规则测试（164 项检查，覆盖目录完整性与零重码校验、图标映射、语音映射、音量映射、通关音交替、经典模式、五种效果、多行无误闪、一错即死与自由呼叫前缀匹配）：
 
 ```bash
 JDK="/path/to/jdk17"
@@ -220,14 +221,13 @@ Robolectric（触控、设置页、Android 8/14 启动冒烟、横竖屏与切�
 
 ```bash
 cd tools/screenshot
-gradle :app:testDebugUnitTest       # 需要 gradle 8.7 与 JDK 17；也可使用 Android Studio
+gradle :app:testDebugUnitTest       # 需要 gradle 8.7+ 与 JDK 17+；也可使用 Android Studio
 ```
 
-已通过的检查：规则测试 139 项；10 组手势/流程测试（经典完成与暂停、滑动阈值、单笔一方向、
-按下即输入、关闭圆盘、效果设置持久化、设置开关、音量滑杆持久化、横屏布局、游玩中旋转自动暂停）；API 26 与
-API 34 的 Activity 启动；5 组 Robolectric 截图共 52 张，覆盖竖屏、横屏、短横屏、高竖屏与四边
-切角，人工检查菜单、效果设置、五种效果、经典、自由呼叫、结算、图鉴、详情、设置、帮助、暂停、
-倒计时和横屏布局。
+已通过的检查：规则测试 164 项；13 组手势/流程与回归测试（经典完成与暂停、暂停退出/重开保留最高分、滑动阈值、单笔一方向、
+按下即输入、边缘滑动手势恢复、关闭圆盘、效果设置持久化、设置开关、音量滑杆持久化、图鉴底栏防穿透、横屏布局、游玩中旋转自动暂停）；
+全部 120 个战备 VectorDrawable 加载与渲染测试；API 26 与 API 34 的 Activity 启动；
+6 组 Robolectric 截图共 68 张，覆盖竖屏、横屏、短横屏、高竖屏、四边切角与全部 15 条补充战备图标详情。
 
 ## 已知限制
 
@@ -238,9 +238,9 @@ API 34 的 Activity 启动；5 组 Robolectric 截图共 52 张，覆盖竖屏�
 - 竖屏按 450 × 760、横屏按 1280 × 520 设计单位适配，手机与常见平板可用；超宽或超矮屏幕会保留
   留白，未做平板专属分栏。
 - 效果模式的高分记录按“效果类型”分别保存，“一错即死”与同效果共用一条记录。原版要求至少启用
-  16 个战备才记录最高分；本应用固定 119 个全开，因此恒满足该条件。
-- 105 条基础战备数据截至 HD2-Stratagem-Hero-Mobile 2026-07-09 的快照；名称/代码与 14 条补充
-  战备取自 Helldivers Wiki 2026-10-29 的快照，后续游戏更新可能需要重新同步。
+  16 个战备才记录最高分；本应用固定 120 个全开，因此恒满足该条件。
+- 105 条基础战备数据截至 HD2-Stratagem-Hero-Mobile 2026-07-09 的快照；名称/代码与 15 条补充
+  战备取自 Helldivers Wiki 2026-12-22 的快照，后续游戏更新可能需要重新同步。
 
 ## 目录
 
@@ -252,16 +252,17 @@ app/src/com/stratagemhero/mobile/   游戏源码
   EffectMode.java                   效果模式枚举、名称与记录键
   GameSession.java                  自由呼叫规则
   HeroSession.java                  旧版英雄回合规则（1.2 已不接入，保留文件）
-  StratagemCatalog.java             119 条战备目录
-  SoundHaptics.java                 音效、语音与触感
+  StratagemCatalog.java             120 条战备目录
+  SoundHaptics.java                 音效、背景音乐、语音与触感
   VoiceCue.java                     战备到语音组的映射
   AudioGain.java                    音量百分比与播放基准
   RoundCompletePicker.java          通关音 A/B 交替
-app/res/drawable/                   105 个战备 VectorDrawable + 启动图标（补充战备复用）
+app/res/drawable/                   116 个战备 VectorDrawable + 启动图标
 app/res/raw/                        77 个 OGG（12 个音效 + 65 条语音）
 data/                               战备原始数据、wiki 校正与合并后的目录
-test/                               规则、触控、启动冒烟与截图测试
+test/                               规则、触控、图标、启动冒烟与截图测试
 tools/build_apk.sh                  命令行构建脚本
-tools/apply_voice_gain.py            语音预增益（一次性处理，不参与构建）
-dist/StratagemHero-1.2.apk          可安装 APK
+tools/build_catalog.py              合并战备目录并生成 StratagemCatalog.java
+tools/apply_voice_gain.py           语音预增益（一次性处理，不参与构建）
+dist/StratagemHero-1.3.apk          可安装 APK
 ```

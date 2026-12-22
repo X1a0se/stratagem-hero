@@ -98,11 +98,44 @@ public final class GameSession {
     public int getCorrectSteps() { return correctSteps; }
     public int getTotalSteps() { return totalSteps; }
     public Stratagem getLastCompleted() { return lastCompleted; }
+    public int getMatchingCount() {
+        if (buffer.length() == 0) return catalog.size();
+        String code = buffer.toString();
+        int count = 0;
+        for (Stratagem s : catalog) {
+            if (s.code.startsWith(code)) count++;
+        }
+        return count;
+    }
+
+    public Stratagem getPreviewMatch() {
+        if (buffer.length() == 0) return null;
+        String code = buffer.toString();
+        Stratagem match = null;
+        for (Stratagem s : catalog) {
+            if (s.code.startsWith(code)) {
+                if (match != null) return null;
+                match = s;
+            }
+        }
+        return match;
+    }
+
     public float getAccuracy() {
         if (totalSteps == 0) return 1f;
         return correctSteps / (float) totalSteps;
     }
+
     public float getProgress() {
-        return Math.min(1f, buffer.length() / 7f);
+        if (buffer.length() == 0) return 0f;
+        String code = buffer.toString();
+        int minLen = Integer.MAX_VALUE;
+        for (Stratagem s : catalog) {
+            if (s.code.startsWith(code) && s.length() < minLen) {
+                minLen = s.length();
+            }
+        }
+        if (minLen == Integer.MAX_VALUE || minLen <= 0) minLen = 9;
+        return Math.min(1f, buffer.length() / (float) minLen);
     }
 }

@@ -1,7 +1,9 @@
 package com.stratagemhero.mobile;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.media.SoundPool;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -14,6 +16,8 @@ import java.util.Random;
  * grouped the same way as the original ship's Mission Control announcements.
  */
 final class SoundHaptics {
+    private final Context appContext;
+    private final AudioAttributes audioAttrs;
     private final SoundPool soundPool;
     private final Vibrator vibrator;
     private final Random random = new Random();
@@ -26,7 +30,6 @@ final class SoundHaptics {
     private final int roundCompleteB;
     private final int roundFailedId;
     private final int ballLandId;
-    private final int heroLoopId;
 
     private final int[] voiceSupport;
     private final int[] voiceEquipment;
@@ -51,100 +54,96 @@ final class SoundHaptics {
 
     private final RoundCompletePicker roundCompletePicker = new RoundCompletePicker();
 
+    private MediaPlayer bgmPlayer;
     private boolean enabled = true;
     private boolean hapticsEnabled = true;
     private boolean voiceEnabled = true;
     private boolean loopRequested;
     private boolean loopPaused;
+    private boolean hostPaused;
     private int beepCursor;
-    private int loopStream;
+    private int voiceStream;
+    private int lastVoiceId;
     private int bgmPercent = 100;
     private int voicePercent = 100;
 
     SoundHaptics(Context context) {
-        Context app = context.getApplicationContext();
-        AudioAttributes attrs = new AudioAttributes.Builder()
+        appContext = context.getApplicationContext();
+        audioAttrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build();
         soundPool = new SoundPool.Builder()
                 .setMaxStreams(10)
-                .setAudioAttributes(attrs)
+                .setAudioAttributes(audioAttrs)
                 .build();
 
         inputBeeps = new int[]{
-                load(app, R.raw.input_beep_1),
-                load(app, R.raw.input_beep_2),
-                load(app, R.raw.input_beep_3),
-                load(app, R.raw.input_beep_4)
+                load(appContext, R.raw.input_beep_1),
+                load(appContext, R.raw.input_beep_2),
+                load(appContext, R.raw.input_beep_3),
+                load(appContext, R.raw.input_beep_4)
         };
-        inputOkId = load(app, R.raw.input_ok);
-        inputFailId = load(app, R.raw.input_fail);
-        heroReadyId = load(app, R.raw.hero_ready);
-        roundCompleteA = load(app, R.raw.hero_round_complete_1);
-        roundCompleteB = load(app, R.raw.hero_round_complete_2);
-        roundFailedId = load(app, R.raw.hero_round_failed);
-        ballLandId = load(app, R.raw.ball_land);
-        heroLoopId = load(app, R.raw.hero_loop);
+        inputOkId = load(appContext, R.raw.input_ok);
+        inputFailId = load(appContext, R.raw.input_fail);
+        heroReadyId = load(appContext, R.raw.hero_ready);
+        roundCompleteA = load(appContext, R.raw.hero_round_complete_1);
+        roundCompleteB = load(appContext, R.raw.hero_round_complete_2);
+        roundFailedId = load(appContext, R.raw.hero_round_failed);
+        ballLandId = load(appContext, R.raw.ball_land);
 
-        voiceSupport = loadAll(app,
+        voiceSupport = loadAll(appContext,
                 R.raw.voice_support_1, R.raw.voice_support_2,
                 R.raw.voice_support_3, R.raw.voice_support_4);
-        voiceEquipment = loadAll(app,
+        voiceEquipment = loadAll(appContext,
                 R.raw.voice_equipment_1, R.raw.voice_equipment_2,
                 R.raw.voice_equipment_3, R.raw.voice_equipment_4);
-        voiceSentry = loadAll(app,
+        voiceSentry = loadAll(appContext,
                 R.raw.voice_sentry_1, R.raw.voice_sentry_2,
                 R.raw.voice_sentry_3, R.raw.voice_sentry_4);
-        voiceFortification = loadAll(app,
+        voiceFortification = loadAll(appContext,
                 R.raw.voice_fort_1, R.raw.voice_fort_2,
                 R.raw.voice_fort_3, R.raw.voice_fort_4);
-        voiceEagle = loadAll(app,
+        voiceEagle = loadAll(appContext,
                 R.raw.voice_eagle_1, R.raw.voice_eagle_2,
                 R.raw.voice_eagle_3, R.raw.voice_eagle_4);
-        voiceOrbital = loadAll(app,
+        voiceOrbital = loadAll(appContext,
                 R.raw.voice_orbital_1, R.raw.voice_orbital_2,
                 R.raw.voice_orbital_3, R.raw.voice_orbital_4);
-        voiceBarrage = loadAll(app,
+        voiceBarrage = loadAll(appContext,
                 R.raw.voice_barrage_1, R.raw.voice_barrage_2, R.raw.voice_barrage_3);
-        voiceMinefield = loadAll(app,
+        voiceMinefield = loadAll(appContext,
                 R.raw.voice_minefield_1, R.raw.voice_minefield_2,
                 R.raw.voice_minefield_3, R.raw.voice_minefield_4);
-        voiceEmplacement = loadAll(app,
+        voiceEmplacement = loadAll(appContext,
                 R.raw.voice_emplacement_1, R.raw.voice_emplacement_2,
                 R.raw.voice_emplacement_3);
-        voiceWalker = loadAll(app,
+        voiceWalker = loadAll(appContext,
                 R.raw.voice_walker_1, R.raw.voice_walker_2,
                 R.raw.voice_walker_3, R.raw.voice_walker_4);
-        voiceOrbitalLaser = loadAll(app,
+        voiceOrbitalLaser = loadAll(appContext,
                 R.raw.voice_orbital_laser_1, R.raw.voice_orbital_laser_2,
                 R.raw.voice_orbital_laser_3);
-        voiceOrbitalGas = loadAll(app,
+        voiceOrbitalGas = loadAll(appContext,
                 R.raw.voice_orbital_gas_1, R.raw.voice_orbital_gas_2,
                 R.raw.voice_orbital_gas_3);
-        voiceOrbitalEms = loadAll(app,
+        voiceOrbitalEms = loadAll(appContext,
                 R.raw.voice_orbital_ems_1, R.raw.voice_orbital_ems_2,
                 R.raw.voice_orbital_ems_3);
-        voiceOrbitalSmoke = loadAll(app,
+        voiceOrbitalSmoke = loadAll(appContext,
                 R.raw.voice_orbital_smoke_1, R.raw.voice_orbital_smoke_2,
                 R.raw.voice_orbital_smoke_3);
-        voiceResupply = loadAll(app, R.raw.voice_resupply_1, R.raw.voice_resupply_2);
-        voiceReinforce = loadAll(app, R.raw.voice_reinforce_1, R.raw.voice_reinforce_2);
-        voiceSos = loadAll(app,
+        voiceResupply = loadAll(appContext, R.raw.voice_resupply_1, R.raw.voice_resupply_2);
+        voiceReinforce = loadAll(appContext, R.raw.voice_reinforce_1, R.raw.voice_reinforce_2);
+        voiceSos = loadAll(appContext,
                 R.raw.voice_sos_1, R.raw.voice_sos_2,
                 R.raw.voice_sos_3, R.raw.voice_sos_4);
-        voiceRearm = loadAll(app,
+        voiceRearm = loadAll(appContext,
                 R.raw.voice_rearm_1, R.raw.voice_rearm_2, R.raw.voice_rearm_3);
-        voiceHellbomb = loadAll(app, R.raw.voice_hellbomb_1, R.raw.voice_hellbomb_2);
-        voiceObjective = loadAll(app, R.raw.voice_objective_1, R.raw.voice_objective_2);
+        voiceHellbomb = loadAll(appContext, R.raw.voice_hellbomb_1, R.raw.voice_hellbomb_2);
+        voiceObjective = loadAll(appContext, R.raw.voice_objective_1, R.raw.voice_objective_2);
 
-        vibrator = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
-        soundPool.setOnLoadCompleteListener(new SoundPool.OnLoadCompleteListener() {
-            @Override
-            public void onLoadComplete(SoundPool pool, int sampleId, int status) {
-                if (loopRequested && enabled && !loopPaused && loopStream == 0) playHeroLoop();
-            }
-        });
+        vibrator = (Vibrator) appContext.getSystemService(Context.VIBRATOR_SERVICE);
     }
 
     private int load(Context context, int resId) {
@@ -157,9 +156,38 @@ final class SoundHaptics {
         return ids;
     }
 
+    private MediaPlayer ensureBgmPlayer() {
+        if (bgmPlayer != null) return bgmPlayer;
+        try {
+            AssetFileDescriptor afd = appContext.getResources().openRawResourceFd(R.raw.hero_loop);
+            if (afd == null) return null;
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(audioAttrs);
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mp.setLooping(true);
+            float volume = AudioGain.bgmVolume(bgmPercent);
+            mp.setVolume(volume, volume);
+            mp.prepare();
+            bgmPlayer = mp;
+        } catch (Throwable ignored) {
+            bgmPlayer = null;
+        }
+        return bgmPlayer;
+    }
+
     void setEnabled(boolean on) {
         enabled = on;
-        if (!on) stopHeroLoop();
+        if (!on) {
+            if (bgmPlayer != null) {
+                try {
+                    if (bgmPlayer.isPlaying()) bgmPlayer.pause();
+                } catch (Throwable ignored) {
+                }
+            }
+        } else {
+            playHeroLoop();
+        }
     }
 
     void setHapticsEnabled(boolean on) {
@@ -168,18 +196,26 @@ final class SoundHaptics {
 
     void setVoiceEnabled(boolean on) {
         voiceEnabled = on;
+        if (!on) stopVoice();
     }
 
     void setBgmPercent(int percent) {
         bgmPercent = AudioGain.clampPercent(percent);
-        if (loopStream != 0) {
-            float volume = AudioGain.bgmVolume(bgmPercent);
-            soundPool.setVolume(loopStream, volume, volume);
+        if (bgmPlayer != null) {
+            try {
+                float volume = AudioGain.bgmVolume(bgmPercent);
+                bgmPlayer.setVolume(volume, volume);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     void setVoicePercent(int percent) {
         voicePercent = AudioGain.clampPercent(percent);
+        if (voiceStream != 0) {
+            float volume = AudioGain.voiceVolume(voicePercent);
+            soundPool.setVolume(voiceStream, volume, volume);
+        }
     }
 
     void startHeroLoop() {
@@ -189,30 +225,69 @@ final class SoundHaptics {
     }
 
     private void playHeroLoop() {
-        if (!enabled || loopPaused || loopStream != 0 || heroLoopId == 0) return;
-        float volume = AudioGain.bgmVolume(bgmPercent);
-        loopStream = soundPool.play(heroLoopId, volume, volume, 0, -1, 1.0f);
+        if (!enabled || !loopRequested || loopPaused || hostPaused) return;
+        MediaPlayer mp = ensureBgmPlayer();
+        if (mp == null) return;
+        try {
+            float volume = AudioGain.bgmVolume(bgmPercent);
+            mp.setVolume(volume, volume);
+            if (!mp.isPlaying()) mp.start();
+        } catch (Throwable ignored) {
+        }
     }
 
     void pauseHeroLoop() {
         loopPaused = true;
-        if (!enabled || loopStream == 0) return;
-        soundPool.pause(loopStream);
+        if (bgmPlayer == null) return;
+        try {
+            if (bgmPlayer.isPlaying()) bgmPlayer.pause();
+        } catch (Throwable ignored) {
+        }
     }
 
     void resumeHeroLoop() {
         loopPaused = false;
-        if (!enabled) return;
-        if (loopStream != 0) soundPool.resume(loopStream);
-        else startHeroLoop();
+        loopRequested = true;
+        playHeroLoop();
     }
 
     void stopHeroLoop() {
         loopRequested = false;
         loopPaused = false;
-        if (loopStream == 0) return;
-        soundPool.stop(loopStream);
-        loopStream = 0;
+        if (bgmPlayer == null) return;
+        try {
+            if (bgmPlayer.isPlaying()) bgmPlayer.pause();
+            bgmPlayer.seekTo(0);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    void onHostPause() {
+        hostPaused = true;
+        stopVoice();
+        if (bgmPlayer != null) {
+            try {
+                if (bgmPlayer.isPlaying()) bgmPlayer.pause();
+            } catch (Throwable ignored) {
+            }
+        }
+        soundPool.autoPause();
+    }
+
+    void onHostResume(boolean resumeBgm) {
+        hostPaused = false;
+        soundPool.autoResume();
+        if (resumeBgm) {
+            loopPaused = false;
+            playHeroLoop();
+        }
+    }
+
+    void stopVoice() {
+        if (voiceStream != 0) {
+            soundPool.stop(voiceStream);
+            voiceStream = 0;
+        }
     }
 
     boolean isEnabled() {
@@ -224,20 +299,21 @@ final class SoundHaptics {
     }
 
     private void play(int id, float volume, float rate, int priority) {
-        if (!enabled || id == 0) return;
+        if (!enabled || id == 0 || hostPaused) return;
         soundPool.play(id, volume, volume, priority, 0, rate);
     }
 
     /** Mission Control voice lines have their own switch, independent of sound effects. */
     private void playVoice(int id) {
-        if (!voiceEnabled || id == 0) return;
+        if (!voiceEnabled || id == 0 || hostPaused) return;
         float volume = AudioGain.voiceVolume(voicePercent);
         if (volume <= 0f) return;
-        soundPool.play(id, volume, volume, 1, 0, 1.0f);
+        stopVoice();
+        voiceStream = soundPool.play(id, volume, volume, 1, 0, 1.0f);
     }
 
     void tick() {
-        int id = inputBeeps[beepCursor++ % inputBeeps.length];
+        int id = inputBeeps[(beepCursor++ & 0x7fffffff) % inputBeeps.length];
         play(id, 0.55f, 1.0f);
         vibrateOneShot(9, 75);
     }
@@ -343,7 +419,16 @@ final class SoundHaptics {
 
     private int pick(int[] ids) {
         if (ids == null || ids.length == 0) return 0;
-        return ids[random.nextInt(ids.length)];
+        if (ids.length == 1) {
+            lastVoiceId = ids[0];
+            return ids[0];
+        }
+        int idx = random.nextInt(ids.length);
+        if (ids[idx] == lastVoiceId) {
+            idx = (idx + 1 + random.nextInt(ids.length - 1)) % ids.length;
+        }
+        lastVoiceId = ids[idx];
+        return ids[idx];
     }
 
     private void successBuzz() {
@@ -370,7 +455,15 @@ final class SoundHaptics {
     }
 
     void release() {
+        stopVoice();
         stopHeroLoop();
+        if (bgmPlayer != null) {
+            try {
+                bgmPlayer.release();
+            } catch (Throwable ignored) {
+            }
+            bgmPlayer = null;
+        }
         soundPool.release();
     }
 }

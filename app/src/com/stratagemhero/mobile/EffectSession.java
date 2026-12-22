@@ -278,24 +278,20 @@ public final class EffectSession {
     }
 
     private Result inputMulti(Direction dir) {
-        boolean hasProgress = false;
-        for (Lane lane : lanes) {
-            if (!lane.done && lane.entered > 0) {
-                hasProgress = true;
-                break;
-            }
-        }
+        boolean hasProgress = hasMultiProgress();
 
         boolean anyCorrect = false;
         boolean anyWrong = false;
         boolean anyCompleted = false;
-        for (Lane lane : lanes) {
+        boolean[] failedLanes = new boolean[lanes.length];
+        for (int i = 0; i < lanes.length; i++) {
+            Lane lane = lanes[i];
             if (lane.done || lane.target == null) continue;
             if (hasProgress && lane.entered == 0) continue;
             Direction expected = lane.target.sequence[lane.entered];
             if (dir != expected) {
                 lane.entered = 0;
-                lane.wrongFlash = 0.35f;
+                failedLanes[i] = true;
                 anyWrong = true;
                 continue;
             }
@@ -325,6 +321,9 @@ public final class EffectSession {
             return anyCompleted ? Result.COMPLETE : Result.CORRECT;
         }
         if (anyWrong) {
+            for (int i = 0; i < lanes.length; i++) {
+                if (failedLanes[i]) lanes[i].wrongFlash = 0.35f;
+            }
             perfect = false;
             penalty(SINGLE_TIME_DECREASE, false);
             wrongFlash = 0.35f;
@@ -486,6 +485,12 @@ public final class EffectSession {
 
     public Lane[] getLanes() { return lanes; }
     public int getPoolRemaining() { return pool.size(); }
+    public boolean hasMultiProgress() {
+        for (Lane lane : lanes) {
+            if (!lane.done && lane.entered > 0) return true;
+        }
+        return false;
+    }
 
     public List<Direction> getWall() { return Collections.unmodifiableList(wall); }
 

@@ -34,15 +34,21 @@ public final class LogicTest {
     }
 
     private static void catalogIntegrity() {
-        check("catalog has 119 stratagems", StratagemCatalog.ALL.size() == 119);
+        check("catalog has 120 stratagems", StratagemCatalog.ALL.size() == 120);
         Set<String> ids = new HashSet<>();
+        Set<String> codes = new HashSet<>();
         boolean codesOk = true;
+        boolean uniqueCodes = true;
         for (Stratagem s : StratagemCatalog.ALL) {
             if (!ids.add(s.id)) codesOk = false;
+            if (!codes.add(s.code)) uniqueCodes = false;
             if (s.length() < 3 || s.length() > 9) codesOk = false;
             for (Direction d : s.sequence) if (d == null) codesOk = false;
         }
         check("catalog ids unique and codes valid", codesOk);
+        check("all stratagem call-in codes are unique", uniqueCodes);
+        check("removed non-stratagem mission entry",
+                StratagemCatalog.find("ge_seize_industrial_complex") == null);
         check("five public effect modes", EffectMode.values().length == 5);
         check("effect mode keys", EffectMode.fromKey("dictation") == EffectMode.DICTATION
                 && EffectMode.fromKey("bogus") == EffectMode.NONE);
@@ -60,14 +66,15 @@ public final class LogicTest {
                 {"pac_apex", "st_pac_apex"},
                 {"pac_nova", "st_pac_nova"},
                 {"eg_maelstrom", "st_eg_maelstrom"},
+                {"ot_shield_piercer", "st_ot_shield_piercer"},
+                {"ot_stone_burner", "st_ot_stone_burner"},
                 {"ge_portable_comms_relay", "st_ge_cargo_container"},
                 {"ge_prospecting_drill", "st_ge_prospecting_drill"},
-                {"ge_seize_industrial_complex", "st_ge_super_earth_flag"},
                 {"ge_sssd_delivery", "st_ge_upload_data"},
                 {"ge_aquifer_drill", "st_ge_drill"},
                 {"ge_e711_extraction_drill", "st_ge_drill"},
                 {"ge_tactical_video_camera", "st_ge_tactical_video_camera"},
-                {"oc_orbital_confetti", "st_br_orbital_precision_strike"}
+                {"oc_orbital_confetti", "st_oc_orbital_confetti"}
         };
         for (String[] row : expected) {
             Stratagem s = StratagemCatalog.find(row[0]);
@@ -82,7 +89,7 @@ public final class LogicTest {
         for (Stratagem s : StratagemCatalog.ALL) {
             if (VoiceCue.forStratagem(s) == VoiceCue.NONE) allMapped = false;
         }
-        check("all 119 stratagems have a voice cue", allMapped);
+        check("all 120 stratagems have a voice cue", allMapped);
 
         check("mission voice cues", cue("resupply") == VoiceCue.RESUPPLY
                 && cue("reinforce") == VoiceCue.REINFORCE
@@ -104,6 +111,9 @@ public final class LogicTest {
         check("sentry and relay voice cues", cue("tesla_tower") == VoiceCue.SENTRY
                 && cue("shield_relay") == VoiceCue.FORTIFICATION);
         check("bastion vehicle uses support voice", cue("eg_bastion_mk_xvi") == VoiceCue.SUPPORT);
+        check("desert legionnaires stratagem voice cues",
+                cue("ot_shield_piercer") == VoiceCue.SUPPORT
+                        && cue("ot_stone_burner") == VoiceCue.SUPPORT);
         check("orbital specialty cues", cue("orbital_laser") == VoiceCue.ORBITAL_LASER
                 && cue("br_orbital_gas_strike") == VoiceCue.ORBITAL_GAS
                 && cue("br_orbital_ems_strike") == VoiceCue.ORBITAL_EMS
@@ -409,10 +419,29 @@ public final class LogicTest {
         float before = wrong.getTimeLeft();
         check("multi wrong result", wrong.input(Direction.RIGHT) == EffectSession.Result.WRONG);
         check("multi wrong penalty once", near(wrong.getTimeLeft(), before - 0.3f));
+        check("multi wrong flashes active lanes", wrong.getLanes()[0].getWrongFlash() > 0f);
         float after = wrong.getTimeLeft();
         wrong.input(Direction.RIGHT);
         check("multi wrong protection", near(wrong.getTimeLeft(), after));
         check("multi wrong loses perfect", !wrong.isPerfect());
+
+        List<Stratagem> mixed = Arrays.asList(
+                new Stratagem("m_up", "Up", "上", StratagemCatalog.MISSION, "UUU", ""),
+                new Stratagem("m_down", "Down", "下", StratagemCatalog.MISSION, "DDD", ""));
+        EffectSession split = new EffectSession(mixed, new Random(1) {
+            private int n;
+            @Override public int nextInt(int bound) { return (n++) % bound; }
+        }, EffectMode.MULTILINES, false);
+        split.start();
+        check("multi starts without progress", !split.hasMultiProgress());
+        check("multi valid input on subset succeeds", split.input(Direction.UP) == EffectSession.Result.CORRECT);
+        check("multi tracks active progress", split.hasMultiProgress());
+        boolean anyFalseWrongFlash = false;
+        for (EffectSession.Lane lane : split.getLanes()) {
+            if (lane.getWrongFlash() > 0f) anyFalseWrongFlash = true;
+        }
+        check("multi does not flash red on non-matching lanes when another lane matches",
+                !anyFalseWrongFlash);
     }
 
     private static void effectGreatWallRules() {
@@ -492,7 +521,8 @@ public final class LogicTest {
         s.start();
         check("free call starts untimed", s.isFreeCall() && s.getState() == GameSession.RUNNING);
         check("free arrow prefix", s.input(Direction.UP) == GameSession.Result.CORRECT
-                && s.getEnteredCount() == 1);
+                && s.getEnteredCount() == 1 && s.getMatchingCount() == 1
+                && s.getPreviewMatch() == test);
         check("free full code", s.input(Direction.UP) == GameSession.Result.CORRECT);
         check("free completes exact", s.input(Direction.UP) == GameSession.Result.COMPLETE);
         check("free records completion", s.getCompleted() == 1 && s.getLastCompleted() == test
@@ -500,6 +530,20 @@ public final class LogicTest {
         check("free wrong clears", s.input(Direction.RIGHT) == GameSession.Result.WRONG
                 && s.getMistakes() == 1 && s.getInputCode().isEmpty());
         check("free accuracy", s.getAccuracy() < 1f);
+
+        GameSession full = new GameSession(StratagemCatalog.ALL, new Random(103));
+        full.start();
+        Stratagem sssd = StratagemCatalog.find("ge_sssd_delivery");
+        for (int i = 0; i < sssd.sequence.length - 1; i++) {
+            full.input(sssd.sequence[i]);
+        }
+        check("free call SSSD Delivery completes cleanly",
+                full.input(sssd.sequence[sssd.sequence.length - 1]) == GameSession.Result.COMPLETE
+                        && full.getLastCompleted() == sssd);
+        Stratagem confetti = StratagemCatalog.find("oc_orbital_confetti");
+        for (int i = 0; i < 7; i++) full.input(confetti.sequence[i]);
+        check("free call 9-step code progress not prematurely 100% at step 7",
+                full.getProgress() < 0.85f && full.getPreviewMatch() == confetti);
     }
 
     private static void finishClassicTarget(ClassicSession s) {

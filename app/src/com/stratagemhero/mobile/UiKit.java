@@ -71,6 +71,7 @@ final class UiKit {
     static void panel(Canvas c, float l, float t, float r, float b, float cut, int fill, int stroke) {
         Path p = chamfer(l, t, r, b, cut);
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.FILL);
         PAINT.setColor(fill);
         c.drawPath(p, PAINT);
@@ -84,6 +85,7 @@ final class UiKit {
 
     static void line(Canvas c, float x1, float y1, float x2, float y2, float width, int color) {
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.STROKE);
         PAINT.setStrokeWidth(width);
         PAINT.setStrokeCap(Paint.Cap.SQUARE);
@@ -151,6 +153,7 @@ final class UiKit {
         p.lineTo(-w, -h * 0.36f);
         p.close();
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.FILL);
         PAINT.setColor(color);
         c.drawPath(p, PAINT);
@@ -179,6 +182,7 @@ final class UiKit {
         p.lineTo(-w, -h * 0.36f);
         p.close();
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.STROKE);
         PAINT.setStrokeWidth(stroke);
         PAINT.setStrokeJoin(Paint.Join.MITER);
@@ -189,6 +193,7 @@ final class UiKit {
 
     static void bracket(Canvas c, float l, float t, float r, float b, float len, int color, float stroke) {
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.STROKE);
         PAINT.setStrokeWidth(stroke);
         PAINT.setColor(color);
@@ -220,6 +225,7 @@ final class UiKit {
 
     static void ring(Canvas c, float cx, float cy, float r, int color, float stroke) {
         PAINT.reset();
+        PAINT.setAntiAlias(true);
         PAINT.setStyle(Paint.Style.STROKE);
         PAINT.setStrokeWidth(stroke);
         PAINT.setColor(color);

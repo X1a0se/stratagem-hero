@@ -128,14 +128,15 @@ public final class StratagemCatalog {
         all.add(new Stratagem("pac_apex", "AMW-20 Apex", "AMW-20 尖峰", "SUPPORT", "DLLUDL", "st_pac_apex"));
         all.add(new Stratagem("pac_nova", "LAS-44 Nova", "LAS-44 新星", "SUPPORT", "DLRDD", "st_pac_nova"));
         all.add(new Stratagem("eg_maelstrom", "TD-110 Maelstrom", "TD-110 风暴漩涡", "SUPPORT", "LDRDLDULR", "st_eg_maelstrom"));
+        all.add(new Stratagem("ot_shield_piercer", "DI-2 Shield Piercer", "DI-2 破盾器", "SUPPORT", "DULRDU", "st_ot_shield_piercer"));
+        all.add(new Stratagem("ot_stone_burner", "BOM-30 Stone Burner", "BOM-30 石焚器", "SUPPORT", "DRUDD", "st_ot_stone_burner"));
         all.add(new Stratagem("ge_portable_comms_relay", "Portable Comms Relay", "便携式通信中继站", "MISSION", "UUDDLLD", "st_ge_cargo_container"));
         all.add(new Stratagem("ge_prospecting_drill", "Prospecting Drill", "勘探钻机", "MISSION", "DDLRDD", "st_ge_prospecting_drill"));
-        all.add(new Stratagem("ge_seize_industrial_complex", "Seize Industrial Complex", "占领工业联合体", "MISSION", "DDDDDUU", "st_ge_super_earth_flag"));
         all.add(new Stratagem("ge_sssd_delivery", "SSSD Delivery", "运送超级固态硬盘", "MISSION", "DDDDDUU", "st_ge_upload_data"));
         all.add(new Stratagem("ge_aquifer_drill", "Aquifer Drill", "含水层钻机", "MISSION", "LLLUDRDD", "st_ge_drill"));
         all.add(new Stratagem("ge_e711_extraction_drill", "Activate E-711 Extraction Drill", "启动E-711提取钻机", "MISSION", "DDLLDD", "st_ge_drill"));
         all.add(new Stratagem("ge_tactical_video_camera", "Tactical Video Camera", "战术摄像机", "MISSION", "RDDULLU", "st_ge_tactical_video_camera"));
-        all.add(new Stratagem("oc_orbital_confetti", "Orbital Confetti", "轨道彩纸秀", "OFFENSIVE", "RDDUUDDUU", "st_br_orbital_precision_strike"));
+        all.add(new Stratagem("oc_orbital_confetti", "Orbital Confetti", "轨道彩纸秀", "OFFENSIVE", "RDDUUDDUU", "st_oc_orbital_confetti"));
         ALL = Collections.unmodifiableList(all);
     }
 

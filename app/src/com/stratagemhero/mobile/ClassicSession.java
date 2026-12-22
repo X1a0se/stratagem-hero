@@ -86,7 +86,7 @@ public final class ClassicSession {
         timeBonus = 0;
         perfectBonus = 0;
         lastRoundScore = 0;
-        roundTargets = Math.max(3, Math.min(30, (int) ((round + 4) / 1.3f)));
+        roundTargets = getRoundTargets(round);
         timeMax = getRoundTime(round);
         timeLeft = timeMax;
         inputLock = 0f;
@@ -100,6 +100,10 @@ public final class ClassicSession {
         }
         current = queue.remove(0);
         state = PLAYING;
+    }
+
+    public static int getRoundTargets(int round) {
+        return Math.max(3, Math.min(30, (int) ((Math.max(1, round) + 4) / 1.3f)));
     }
 
     public static float getRoundTime(int round) {

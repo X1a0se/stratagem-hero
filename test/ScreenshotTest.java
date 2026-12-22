@@ -85,6 +85,7 @@ public class ScreenshotTest {
         capture(view, "07-free-called.png", PW, PH);
 
         invoke(view, "openCatalog", 0);
+        capture(view, "06-catalog.png", PW, PH);
         capture(view, "08-catalog.png", PW, PH);
         setDetail(view, "ge_e711_extraction_drill");
         capture(view, "09-detail.png", PW, PH);
@@ -224,9 +225,10 @@ public class ScreenshotTest {
                 "pac_apex",
                 "pac_nova",
                 "eg_maelstrom",
+                "ot_shield_piercer",
+                "ot_stone_burner",
                 "ge_portable_comms_relay",
                 "ge_prospecting_drill",
-                "ge_seize_industrial_complex",
                 "ge_sssd_delivery",
                 "ge_aquifer_drill",
                 "ge_e711_extraction_drill",

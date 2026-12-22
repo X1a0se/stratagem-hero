@@ -274,6 +274,63 @@ public class GestureTest {
         assertTrue("rotated viewport is landscape", (Boolean) get(view, "landscape"));
     }
 
+    @Test
+    public void pauseExitAndRestartSaveNewHighScore() throws Exception {
+        prefs.resetRecords();
+        GameView view = newView(PW, PH);
+        startPlay(view, 0);
+        ClassicSession classic = (ClassicSession) get(view, "classic");
+        finishClassicTarget(view, classic);
+        int earned = classic.getScore();
+        assertTrue("earned score positive", earned > 0);
+
+        tap(view, 225f, 52f);
+        assertEquals("paused", 9, getInt(view, "screen"));
+        tap(view, 225f, 529f);
+        assertEquals("exit returns to menu", 0, getInt(view, "screen"));
+        assertEquals("exiting from pause saves high score", earned, prefs.best("classic"));
+    }
+
+    @Test
+    public void catalogFooterDoesNotOpenHiddenRow() throws Exception {
+        GameView view = newView(PW, PH);
+        Method openCatalog = GameView.class.getDeclaredMethod("openCatalog", int.class);
+        openCatalog.setAccessible(true);
+        openCatalog.invoke(view, 0);
+        assertEquals("catalog opened", 10, getInt(view, "screen"));
+
+        tap(view, 225f, 790f);
+        assertEquals("tapping opaque catalog footer stays on catalog", 10, getInt(view, "screen"));
+
+        tap(view, 225f, 130f);
+        assertEquals("tapping visible row opens detail", 11, getInt(view, "screen"));
+    }
+
+    @Test
+    public void edgeSwipeCanceledByBackGestureEntersDirectionWhenPadOn() throws Exception {
+        GameView view = newView(PW, PH);
+        startPlay(view, 0);
+        ClassicSession classic = (ClassicSession) get(view, "classic");
+        Direction first = classic.getCurrent().sequence[0];
+
+        float startX = 6f;
+        float startY = 250f;
+        float[] end = offset(new float[]{startX, startY}, first, 10f);
+        float[] p0 = toScreen(view, startX, startY);
+        float[] p1 = toScreen(view, end[0], end[1]);
+        long t = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, p0[0], p0[1], 0);
+        view.dispatchTouchEvent(down);
+        down.recycle();
+        MotionEvent cancel = MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_CANCEL, p1[0], p1[1], 0);
+        view.dispatchTouchEvent(cancel);
+        cancel.recycle();
+
+        assertTrue("handleBack consumes canceled edge swipe", view.handleBack());
+        assertEquals("stays in play instead of pausing", 3, getInt(view, "screen"));
+        assertEquals("recovers first arrow input", 1, classic.getEnteredCount());
+    }
+
     private GameView newView(int w, int h) {
         GameView view = new GameView(app);
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
